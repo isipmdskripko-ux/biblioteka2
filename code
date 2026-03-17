@@ -1,0 +1,307 @@
+from abc import ABC, abstractmethod
+import pickle
+import os
+
+
+BOOKS_FILE = "books.txt"
+USERS_FILE = "users.txt"
+LIBRARIANS_FILE = "librarians.txt"
+PICKLE_FILE = "library_data.pkl"
+
+
+class Person(ABC):
+    def __init__(self, name):
+        self._name = name
+
+    @abstractmethod
+    def show_menu(self):
+        pass
+
+    def get_name(self):
+        return self._name
+
+
+class Book:
+    def __init__(self, title, author, status="available"):
+        self.title = title
+        self.author = author
+        self.status = status
+
+    def to_line(self):
+        return f"{self.title}|{self.author}|{self.status}"
+
+    @staticmethod
+    def from_line(line):
+        title, author, status = line.strip().split("|")
+        return Book(title, author, status)
+
+
+class User(Person):
+    def __init__(self, name, borrowed=None):
+        super().__init__(name)
+        self.__borrowed = borrowed if borrowed else []
+
+    def show_menu(self):
+        print("\n1. Просмотреть доступные книги")
+        print("2. Взять книгу")
+        print("3. Вернуть книгу")
+        print("4. Мои книги")
+        print("0. Выход")
+
+    def get_borrowed(self):
+        return self.__borrowed
+
+
+class Librarian(Person):
+    def show_menu(self):
+        print("\n1. Добавить книгу")
+        print("2. Удалить книгу")
+        print("3. Зарегистрировать пользователя")
+        print("4. Все пользователи")
+        print("5. Все книги")
+        print("0. Выход")
+
+
+class LibrarySystem:
+    def __init__(self):
+
+        if os.path.exists(PICKLE_FILE):
+            self.load_from_pickle()
+        else:
+    
+            self.books = self.load_books()
+            self.users = self.load_users()
+            self.librarians = self.load_librarians()
+
+    def load_books(self):
+        books = []
+        try:
+            with open(BOOKS_FILE, "r", encoding="utf-8") as f:
+                for line in f:
+                    books.append(Book.from_line(line))
+        except FileNotFoundError:
+            pass
+        return books
+
+    def load_users(self):
+        users = []
+        try:
+            with open(USERS_FILE, "r", encoding="utf-8") as f:
+                for line in f:
+                    name, data = line.strip().split(":")
+                    borrowed = data.split(",") if data else []
+                    if borrowed == [""]:
+                        borrowed = []
+                    users.append(User(name, borrowed))
+        except FileNotFoundError:
+            pass
+        return users
+
+    def load_librarians(self):
+        libs = []
+        try:
+            with open(LIBRARIANS_FILE, "r", encoding="utf-8") as f:
+                for line in f:
+                    libs.append(Librarian(line.strip()))
+        except FileNotFoundError:
+            pass
+
+        if not libs:
+            libs.append(Librarian("admin"))
+
+        return libs
+
+    def save_to_txt(self):
+        with open(BOOKS_FILE, "w", encoding="utf-8") as f:
+            for b in self.books:
+                f.write(b.to_line() + "\n")
+
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            for u in self.users:
+                f.write(u.get_name() + ":" + ",".join(u.get_borrowed()) + "\n")
+
+        with open(LIBRARIANS_FILE, "w", encoding="utf-8") as f:
+            for l in self.librarians:
+                f.write(l.get_name() + "\n")
+
+
+    def save_to_pickle(self):
+        data = {
+            "books": self.books,
+            "users": self.users,
+            "librarians": self.librarians
+        }
+
+        with open(PICKLE_FILE, "wb") as f:
+            pickle.dump(data, f)
+
+    def load_from_pickle(self):
+        try:
+            with open(PICKLE_FILE, "rb") as f:
+                data = pickle.load(f)
+                self.books = data.get("books", [])
+                self.users = data.get("users", [])
+                self.librarians = data.get("librarians", [])
+
+                if not self.librarians:
+                    self.librarians.append(Librarian("admin"))
+
+        except (FileNotFoundError, EOFError, pickle.UnpicklingError):
+            self.books = []
+            self.users = []
+            self.librarians = [Librarian("admin")]
+
+    def save_all(self):
+        self.save_to_txt()
+        self.save_to_pickle()
+
+
+    def add_book(self):
+        title = input("Название: ")
+        author = input("Автор: ")
+        self.books.append(Book(title, author))
+        print("Книга добавлена")
+
+    def delete_book(self):
+        title = input("Название книги: ")
+        old_count = len(self.books)
+        self.books = [b for b in self.books if b.title != title]
+
+        if len(self.books) < old_count:
+            print("Книга удалена")
+        else:
+            print("Книга не найдена")
+
+    def register_user(self):
+        name = input("Имя: ")
+
+        existing = next((u for u in self.users if u.get_name() == name), None)
+        if existing:
+            print("Такой пользователь уже существует")
+            return
+
+        self.users.append(User(name))
+        print("Пользователь добавлен")
+
+    def show_users(self):
+        if not self.users:
+            print("Пользователей нет")
+            return
+
+        for u in self.users:
+            print(u.get_name())
+
+    def show_books(self):
+        if not self.books:
+            print("Книг нет")
+            return
+
+        for b in self.books:
+            print(b.title, "-", b.author, "-", b.status)
+
+    def borrow_book(self, user):
+        title = input("Название: ")
+
+        for b in self.books:
+            if b.title == title:
+                if b.status == "available":
+                    b.status = "issued"
+                    user.get_borrowed().append(title)
+                    print("Вы взяли книгу")
+                    return
+                else:
+                    print("Книга уже выдана")
+                    return
+
+        print("Книга не найдена")
+
+    def return_book(self, user):
+        title = input("Название: ")
+
+        if title in user.get_borrowed():
+            user.get_borrowed().remove(title)
+
+            for b in self.books:
+                if b.title == title:
+                    b.status = "available"
+                    break
+
+            print("Книга возвращена")
+        else:
+            print("У вас нет этой книги")
+
+    def show_available(self):
+        available_books = [b for b in self.books if b.status == "available"]
+
+        if not available_books:
+            print("Нет доступных книг")
+            return
+
+        for b in available_books:
+            print(b.title, "-", b.author)
+
+
+
+system = LibrarySystem()
+
+while True:
+    print("\n1. Библиотекарь")
+    print("2. Пользователь")
+    print("0. Выход")
+    role = input("Выбор: ")
+
+    if role == "1":
+
+        librarian = Librarian(name)
+
+        while True:
+            librarian.show_menu()
+            c = input(">> ")
+
+            if c == "1":
+                system.add_book()
+            elif c == "2":
+                system.delete_book()
+            elif c == "3":
+                system.register_user()
+            elif c == "4":
+                system.show_users()
+            elif c == "5":
+                system.show_books()
+            elif c == "0":
+                break
+            else:
+                print("Неверный выбор")
+
+    elif role == "2":
+        name = input("Имя пользователя: ")
+        user = next((u for u in system.users if u.get_name() == name), None)
+
+        if not user:
+            print("Пользователь не найден")
+            continue
+
+        while True:
+            user.show_menu()
+            c = input(">> ")
+
+            if c == "1":
+                system.show_available()
+            elif c == "2":
+                system.borrow_book(user)
+            elif c == "3":
+                system.return_book(user)
+            elif c == "4":
+                print("Мои книги:", user.get_borrowed())
+            elif c == "0":
+                break
+            else:
+                print("Неверный выбор")
+
+    elif role == "0":
+        system.save_all()
+        print("Данные сохранены в TXT и PICKLE")
+        break
+
+    else:
+        print("Неверный выбор")
